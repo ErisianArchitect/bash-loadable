@@ -164,17 +164,16 @@ impl DlHandle {
     }
 }
 
-fn dlsym_handle<T>(sym: &T) -> Option<DlHandle> {
+fn dlsym_handle<T>(sym: &'static T) -> Option<DlHandle> {
     unsafe {
         let mut info: libc::Dl_info = std::mem::zeroed();
         let result = libc::dladdr((sym as *const T).cast(), &mut info);
-        if result < 0 {
+        if result == 0
+        || info.dli_fname.is_null() {
             return None;
         }
-        if info.dli_fname.is_null() {
-            return None;
-        }
-        let handle = libc::dlopen(info.dli_fname, libc::RTLD_NOLOAD);
+        const DLOPEN_FLAGS: ::core::ffi::c_int = libc::RTLD_NOLOAD | libc::RTLD_LAZY;
+        let handle = libc::dlopen(info.dli_fname, DLOPEN_FLAGS);
         if handle.is_null() {
             return None;
         }
@@ -230,41 +229,55 @@ fn sort_builtins() {
     builtins.sort_by(|lhs, rhs| lhs.name().cmp(rhs.name()));
 }
 
+type LoadFn = extern "C" fn(*const ::core::ffi::c_char) -> ::core::ffi::c_int;
+
+/// Add builtins into bash's shell_builtins.
+/// This function uses `dladdr` to find the dl of the builtin.
+/// So this is unsafe to use. You must ensure that it's possible
+/// to get a `dl` handle from the address of the Builtin.
 /// Do not call this function during load/unload of builtin.
-pub unsafe fn add_builtins(builtins: &[&Builtin]) {
+pub unsafe fn add_builtins(builtins: &[&'static Builtin]) {
     use crate::external::ffi;
-    if builtins.len() == 0
-    || is_static_shell_builtins() {
+    if builtins.is_empty() {
         return;
     }
     unsafe {
-        let num_shell_builtins = ffi::num_shell_builtins;
-        let shell_builtins = ffi::shell_builtins;
-        let new_count = num_shell_builtins as usize + builtins.len();
-        let new_shell_builtins = ffi::xmalloc(
-            (new_count + 1) * size_of::<Builtin>()
-        ).cast::<Builtin>();
+        let mut additions = Vec::with_capacity(builtins.len());
+        'iter_builtins: for builtin in builtins.iter().copied() {
+            let mut inner = *builtin.get_inner();
+            let builtin_load = format!("{}_builtin_load\0", builtin.name());
+            inner.handle = dlsym_handle(builtin);
+            if let Some(handle) = inner.handle {
+                let raw = handle.as_ptr();
+                let load_fn_addr = libc::dlsym(raw, builtin_load.as_ptr().cast());
+                if !load_fn_addr.is_null() {
+                    let loader: LoadFn = ::core::mem::transmute(load_fn_addr);
+                    if loader(builtin.get_inner().name) == 0 {
+                        eprintln!("Loading failed for {}", builtin.name());
+                        continue 'iter_builtins;
+                    }
+                }
+            } else {
+                eprintln!("No handle: {}", builtin.name());
+            }
+            additions.push(Builtin(UnsafeCell::new(inner)));
+        }
+        if additions.is_empty() {
+            return;
+        }
+        let num_builtins = ffi::num_shell_builtins;
+        let new_count = num_builtins as usize + additions.len();
+        let new_shell_builtins = ffi::xmalloc((new_count + 1) * size_of::<Builtin>()).cast::<Builtin>();
         new_shell_builtins
             .offset(new_count as isize)
-            .write(std::mem::zeroed());
-        std::ptr::copy_nonoverlapping(
-            shell_builtins,
-            new_shell_builtins,
-            num_shell_builtins as usize,
-        );
-        let mut write_index = num_shell_builtins as isize;
-        for builtin in builtins.iter().copied() {
-            let mut inner = *builtin.get_inner();
-            inner.handle = dlsym_handle(&builtin);
-            new_shell_builtins
-                .offset(write_index)
-                .write(Builtin(UnsafeCell::new(inner)));
-            write_index += 1;
-        }
-        ffi::shell_builtins = new_shell_builtins;
+            .write(::core::mem::zeroed());
+        std::ptr::copy_nonoverlapping(ffi::shell_builtins, new_shell_builtins, num_builtins as usize);
+        std::ptr::copy_nonoverlapping(additions.as_ptr(), new_shell_builtins.offset(num_builtins as isize), additions.len());
         ffi::num_shell_builtins = new_count as c_int;
-        if shell_builtins.cast_const() != ffi::static_shell_builtins {
-            ffi::xfree(shell_builtins.cast());
+        let old_builtins = ffi::shell_builtins;
+        ffi::shell_builtins = new_shell_builtins;
+        if old_builtins.cast_const() != ffi::static_shell_builtins {
+            ffi::xfree(old_builtins.cast());
         }
         sort_builtins();
     }

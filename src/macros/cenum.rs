@@ -42,6 +42,23 @@ macro_rules! cenum {
                     $(#[$doc_meta])?
                     pub const $const_name: Self = $crate::cenum!(@expr_filter: $value);
                 )*
+                pub const FLAG_COUNT: usize = 0usize $(
+                    + {
+                        // force counting.
+                        _=Self::$const_name;
+                        1
+                    }
+                )*;
+
+                pub fn get_flags_list(self) -> Vec<&'static str> {
+                    let mut out = Vec::new();
+                    $(
+                        if self.has_flags(Self::$const_name) {
+                            out.push(stringify!($const_name));
+                        }
+                    )*
+                    out
+                }
                 
                 #[must_use]
                 #[inline(always)]
@@ -53,6 +70,12 @@ macro_rules! cenum {
                 #[inline(always)]
                 pub const fn has_flags(self, flags: Self) -> bool {
                     self.0 & flags.0 == flags.0
+                }
+
+                #[must_use]
+                #[inline(always)]
+                pub const fn has_any_flags(self, flags: Self) -> bool {
+                    self.0 & flags.0 != 0
                 }
 
                 #[must_use]

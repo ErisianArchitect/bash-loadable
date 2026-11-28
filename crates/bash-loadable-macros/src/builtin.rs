@@ -24,6 +24,7 @@ use quote::{
 
 #[derive(Debug, Clone)]
 pub enum LongDoc {
+    Empty,
     Paragraph(String),
     Paragraphs(Vec<String>),
 }
@@ -34,9 +35,55 @@ struct Regexes {
 
 static REGEX: LazyLock<Regexes> = LazyLock::new(|| {
     Regexes {
-        bash_ident_invalid: Regex::new("[^a-zA-Z0-9-_.]").expect("Failed to create bash_ident_invalid regex."),
+        bash_ident_invalid: Regex::new("[^a-zA-Z0-9+-_.~?!]").expect("Failed to create bash_ident_invalid regex."),
     }
 });
+
+enum LongDocPart {
+    Empty,
+    Content(String),
+}
+
+impl LongDocPart {
+    pub fn value(self) -> String {
+        match self {
+            Self::Empty => String::new(),
+            Self::Content(content) => content,
+        }
+    }
+}
+
+impl Parse for LongDocPart {
+    fn parse(input: syn::parse::ParseStream) -> syn::Result<Self> {
+        if input.peek(LitStr) {
+            let content = input.parse::<LitStr>()?;
+            Ok(Self::Content(content.value()))
+        } else if input.peek(Bracket) {
+            let inner;
+            syn::bracketed!(inner in input);
+            if inner.is_empty() {
+                return Ok(Self::Empty);
+            }
+
+            let mut content = String::new();
+
+            let next = inner.parse::<LitStr>()?.value();
+            content.push_str(next.as_str());
+            while !inner.is_empty() {
+                _ = inner.parse::<Token![,]>()?;
+                if inner.is_empty() {
+                    break;
+                }
+                let next = inner.parse::<LitStr>()?.value();
+                content.push('\n');
+                content.push_str(next.as_str());
+            }
+            Ok(Self::Content(content))
+        } else {
+            Err(input.error("Expected either string literal or bracketed content with string literals."))
+        }
+    }
+}
 
 impl Parse for LongDoc {
     fn parse(input: syn::parse::ParseStream) -> syn::Result<Self> {
@@ -47,17 +94,17 @@ impl Parse for LongDoc {
             let content;
             syn::bracketed!(content in input);
             if content.is_empty() {
-                Ok(Self::Paragraph(String::from("")))
+                Ok(Self::Empty)
             } else {
                 let mut strings = Vec::new();
-                let next = content.parse::<LitStr>()?;
+                let next = content.parse::<LongDocPart>()?;
                 strings.push(next.value());
                 while !content.is_empty() {
                     _ = content.parse::<Token![,]>()?;
                     if content.is_empty() {
                         break;
                     }
-                    let next = content.parse::<LitStr>()?;
+                    let next = content.parse::<LongDocPart>()?;
                     strings.push(next.value());
                 }
                 Ok(Self::Paragraphs(strings))
@@ -266,6 +313,7 @@ impl ToTokens for BuiltinData {
             return;
         };
         let long_docs = match &self.attr.doc {
+            LongDoc::Empty => vec![quote!("")],
             LongDoc::Paragraph(raw) => vec![quote!( #raw )],
             LongDoc::Paragraphs(paras) => {
                 paras.iter().map(|s| quote!( #s )).collect::<Vec<_>>()
