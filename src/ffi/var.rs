@@ -17,13 +17,16 @@ use crate::{
     external,
     ffi::{
         array::ArrayRef,
-        bash_str::BashStrRef,
         hash_table::TableRef
     },
     util::ffi::{
         from_cstr,
         to_cstr,
     },
+    prelude::{
+        BashStrRef,
+        BashStr,
+    }
 };
 
 pub type ShellVarValueFn<'a> = extern "C" fn(Option<ShellVarRef<'a>>) -> Option<ShellVarRef<'a>>;
@@ -103,9 +106,9 @@ cenum! {
 
 #[repr(C)]
 pub struct FFIShellVar<'a> {
-    pub name: Option<BashStrRef<'a>>,
-    pub value: Option<BashStrRef<'a>>,
-    pub export_str: Option<BashStrRef<'a>>,
+    pub name: Option<BashStr>,
+    pub value: Option<BashStr>,
+    pub export_str: Option<BashStr>,
     pub dynamic_value: Option<ShellVarValueFn<'a>>,
     pub assign_func: Option<ShellVarAssignFn<'a>>,
     pub attributes: VarAttrs,
@@ -115,7 +118,7 @@ pub struct FFIShellVar<'a> {
 
 #[repr(C)]
 pub struct FFIVarContext<'a> {
-    pub name: Option<BashStrRef<'a>>,
+    pub name: Option<BashStr>,
     pub scope: c_int,
     pub flags: VCFlags,
     pub up: Option<VarContextRef<'a>>,
@@ -213,7 +216,11 @@ impl<'a> ShellVarRef<'a> {
     pub fn value<'b>(&self) -> ShellVarValue<'b>
     where 'a: 'b {
         if self.get().attributes.get_array() {
-            let array_ptr: *const c_char = unsafe { ::core::mem::transmute(self.get().value) };
+            let array_ptr = if let Some(value) = &self.get().value {
+                value.as_ptr()
+            } else {
+                return ShellVarValue::Null;
+            };
             let Some(ptr) = NonNull::new(array_ptr.cast_mut()) else {
                 return ShellVarValue::Null;
             };

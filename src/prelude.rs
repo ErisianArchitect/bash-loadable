@@ -2,6 +2,8 @@
 pub use crate::{
     util::ffi::{
         BashStatus,
+        BashStatusResult,
+        BashStatusError,
     },
     ffi::{
         word::{
@@ -21,8 +23,9 @@ pub use crate::{
         },
         var::{
             ShellVarRef,
-            ShellVarAssignFn,
             ShellVarValue,
+            ShellVarValueFn,
+            ShellVarAssignFn,
         },
         bash_owned::BashOwned,
     },
