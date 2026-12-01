@@ -10,5 +10,6 @@ pub mod fn_ptr;
 pub mod hash_table;
 pub mod pattern;
 pub mod strvec;
+pub mod subst;
 pub mod var;
 pub mod word;

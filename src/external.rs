@@ -53,7 +53,10 @@ use crate::{ffi::{
         word::{
             Word,
             WordList,
-        }
+        },
+        subst::{
+            QuoteFlags,
+        },
     }, util::ffi::{BashStatus, CBool}};
 
     // pub type ArrayElementMapFn<T> = extern "C" fn(ArrayElementRef<'_>, data: &mut T);
@@ -601,5 +604,11 @@ use crate::{ffi::{
         pub fn hash_string<'a>(
             s: BashStrRef<'a>,
         ) -> c_uint;
+
+        // subst.h
+        pub fn expand_string_to_string(
+            s: BashStrRef<'_>,
+            flags: QuoteFlags,
+        ) -> Option<BashStr>;
     }
 }
