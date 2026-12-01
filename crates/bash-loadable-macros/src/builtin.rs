@@ -382,6 +382,7 @@ impl ToTokens for BuiltinData {
         
         let bash_loadable = crate::util::get_bash_loadable_path();
         let ffi_block: syn::Item = syn::parse_quote!{
+            #[used]
             #[unsafe(export_name = #struct_name)]
             pub static BUILTIN: #bash_loadable::ffi::builtin::Builtin = {
                 use super::*;
@@ -434,6 +435,7 @@ impl ToTokens for BuiltinData {
                     long_doc: {
                         struct LongDocUnsafeSync(LongDoc<#para_count>);
                         unsafe impl Sync for LongDocUnsafeSync {}
+                        #[used]
                         static LONG_DOC: LongDocUnsafeSync = LongDocUnsafeSync(LongDoc::new([
                             #(
                                 ::core::concat!(

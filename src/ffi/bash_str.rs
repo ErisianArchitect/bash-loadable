@@ -44,13 +44,13 @@ impl BashStr {
         unsafe {
             let cstr = to_cstr(s);
             let len = cstr.count_bytes();
-            let buf = external::ffi::xmalloc(len).cast::<c_char>();
+            let buf = external::ffi::xmalloc(len + 1).cast::<c_char>();
             let Some(ptr) = NonNull::new(buf) else {
                 panic!("Null pointer: {}:{}:{}", file!(), line!(), column!());
             };
+            ptr.byte_add(len).write(0);
             let cstr_nonnull = NonNull::new_unchecked(cstr.as_ptr().cast::<c_char>().cast_mut());
             ptr.copy_from_nonoverlapping(cstr_nonnull, len);
-            ptr.byte_add(len).write(0);
             Self {
                 ptr,
             }
