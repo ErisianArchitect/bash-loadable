@@ -1,3 +1,5 @@
+#![allow(unsafe_op_in_unsafe_fn)]
+
 use std::{cell::UnsafeCell, ffi::{
     CStr, c_char, c_int, c_void,
 }};
@@ -211,8 +213,7 @@ fn is_static_shell_builtins() -> bool {
     use crate::external::ffi;
     unsafe {
         let shell_builtins = ffi::shell_builtins;
-        let static_shell_builtins = ffi::static_shell_builtins;
-        shell_builtins.cast_const() == static_shell_builtins
+        shell_builtins.cast_const() == ffi::static_shell_builtins.as_ptr()
     }
 }
 
@@ -220,6 +221,14 @@ pub fn find_builtin<'a>(name: &str) -> Option<&'a Builtin> {
     let builtins = unsafe { get_builtins() };
     match builtins.binary_search_by(|b| b.name().cmp(name)) {
         Ok(index) => Some(&builtins[index]),
+        Err(_) => None,
+    }
+}
+
+pub fn find_builtin_mut<'a>(name: &str) -> Option<&'a mut Builtin> {
+    let builtins = unsafe { get_builtins_mut() };
+    match builtins.binary_search_by(move |b| b.name().cmp(name)) {
+        Ok(index) => Some(&mut builtins[index]),
         Err(_) => None,
     }
 }
@@ -241,44 +250,58 @@ pub unsafe fn add_builtins(builtins: &[&'static Builtin]) {
     if builtins.is_empty() {
         return;
     }
-    unsafe {
-        let mut additions = Vec::with_capacity(builtins.len());
-        'iter_builtins: for builtin in builtins.iter().copied() {
-            let mut inner = *builtin.get_inner();
-            let builtin_load = format!("{}_builtin_load\0", builtin.name());
-            inner.handle = dlsym_handle(builtin);
-            if let Some(handle) = inner.handle {
-                let raw = handle.as_ptr();
-                let load_fn_addr = libc::dlsym(raw, builtin_load.as_ptr().cast());
-                if !load_fn_addr.is_null() {
-                    let loader: LoadFn = ::core::mem::transmute(load_fn_addr);
-                    if loader(builtin.get_inner().name) == 0 {
-                        eprintln!("Loading failed for {}", builtin.name());
-                        continue 'iter_builtins;
-                    }
+    let mut additions = Vec::with_capacity(builtins.len());
+    'iter_builtins: for builtin in builtins.iter().copied() {
+        let mut inner = *builtin.get_inner();
+        let replace = find_builtin_mut(inner.get_name());
+        let builtin_load = format!("{}_builtin_load\0", builtin.name());
+        inner.handle = dlsym_handle(builtin);
+        if let Some(handle) = inner.handle {
+            let raw = handle.as_ptr();
+            let load_fn_addr = libc::dlsym(raw, builtin_load.as_ptr().cast());
+            if !load_fn_addr.is_null() {
+                if let Some(replace) = &replace
+                && !replace.get_inner().flags.get_static_builtin() {
+                    eprintln!("{}: dynamic builtin already loaded.", inner.get_name());
                 }
-            } else {
-                eprintln!("No handle: {}", builtin.name());
+                let loader: LoadFn = ::core::mem::transmute(load_fn_addr);
+                if loader(builtin.get_inner().name) == 0 {
+                    eprintln!("Loading failed for {}", builtin.name());
+                    continue 'iter_builtins;
+                }
             }
+        } else {
+            eprintln!("No handle: {}", builtin.name());
+        }
+        const REMOVAL_FLAGS: BuiltinFlags = BuiltinFlags::join(&[
+            BuiltinFlags::DELETED,
+            BuiltinFlags::STATIC_BUILTIN,
+            BuiltinFlags::SPECIAL,
+        ]);
+        inner.flags.remove_flags(REMOVAL_FLAGS);
+        if let Some(replace) = replace {
+            *replace = Builtin(UnsafeCell::new(inner));
+        } else {
             additions.push(Builtin(UnsafeCell::new(inner)));
         }
-        if additions.is_empty() {
-            return;
-        }
-        let num_builtins = ffi::num_shell_builtins;
-        let new_count = num_builtins as usize + additions.len();
-        let new_shell_builtins = ffi::xmalloc((new_count + 1) * size_of::<Builtin>()).cast::<Builtin>();
-        new_shell_builtins
-            .offset(new_count as isize)
-            .write(::core::mem::zeroed());
-        std::ptr::copy_nonoverlapping(ffi::shell_builtins, new_shell_builtins, num_builtins as usize);
-        std::ptr::copy_nonoverlapping(additions.as_ptr(), new_shell_builtins.offset(num_builtins as isize), additions.len());
-        ffi::num_shell_builtins = new_count as c_int;
-        let old_builtins = ffi::shell_builtins;
-        ffi::shell_builtins = new_shell_builtins;
-        if old_builtins.cast_const() != ffi::static_shell_builtins {
-            ffi::xfree(old_builtins.cast());
-        }
-        sort_builtins();
     }
+    if additions.is_empty() {
+        return;
+    }
+    let num_builtins = ffi::num_shell_builtins;
+    let new_count = num_builtins as usize + additions.len();
+    let new_shell_builtins = ffi::xmalloc((new_count + 1) * size_of::<Builtin>()).cast::<Builtin>();
+    new_shell_builtins
+        .offset(new_count as isize)
+        .write(::core::mem::zeroed());
+    std::ptr::copy_nonoverlapping(ffi::shell_builtins, new_shell_builtins, num_builtins as usize);
+    std::ptr::copy_nonoverlapping(additions.as_ptr(), new_shell_builtins.offset(num_builtins as isize), additions.len());
+    ffi::num_shell_builtins = new_count as c_int;
+    let old_builtins = ffi::shell_builtins;
+    if !old_builtins.is_null()
+    && old_builtins.cast_const() != ffi::static_shell_builtins.as_ptr() {
+        ffi::xfree(old_builtins.cast());
+    }
+    ffi::shell_builtins = new_shell_builtins;
+    sort_builtins();
 }

@@ -63,7 +63,7 @@ use crate::{ffi::{
 
     unsafe extern "C" {
 
-        pub static static_shell_builtins: *const Builtin;
+        pub static static_shell_builtins: [Builtin; 0];
         pub static mut shell_builtins: *mut Builtin;
         pub static mut num_shell_builtins: c_int;
         pub static current_builtin: *mut Builtin;
