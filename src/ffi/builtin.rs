@@ -179,6 +179,7 @@ fn dlsym_handle<T>(sym: &'static T) -> Option<DlHandle> {
         if handle.is_null() {
             return None;
         }
+        libc::dlclose(handle);
         Some(DlHandle(NonNull::new_unchecked(handle)))
     }
 }
