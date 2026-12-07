@@ -1,5 +1,4 @@
 use core::ffi::{
-    c_char,
     c_long,
     c_int,
     CStr,

@@ -208,17 +208,7 @@ pub unsafe fn get_builtins_mut() -> &'static mut [Builtin] {
     }
 }
 
-#[must_use]
-#[inline(always)]
-fn is_static_shell_builtins() -> bool {
-    use crate::external::ffi;
-    unsafe {
-        let shell_builtins = ffi::shell_builtins;
-        shell_builtins.cast_const() == ffi::static_shell_builtins.as_ptr()
-    }
-}
-
-pub fn find_builtin<'a>(name: &str) -> Option<&'a Builtin> {
+pub unsafe fn find_builtin<'a>(name: &str) -> Option<&'a Builtin> {
     let builtins = unsafe { get_builtins() };
     match builtins.binary_search_by(|b| b.name().cmp(name)) {
         Ok(index) => Some(&builtins[index]),
@@ -226,7 +216,7 @@ pub fn find_builtin<'a>(name: &str) -> Option<&'a Builtin> {
     }
 }
 
-pub fn find_builtin_mut<'a>(name: &str) -> Option<&'a mut Builtin> {
+pub unsafe fn find_builtin_mut<'a>(name: &str) -> Option<&'a mut Builtin> {
     let builtins = unsafe { get_builtins_mut() };
     match builtins.binary_search_by(move |b| b.name().cmp(name)) {
         Ok(index) => Some(&mut builtins[index]),
