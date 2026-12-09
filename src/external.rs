@@ -1,7 +1,6 @@
 
 pub mod ffi {
     use core::ffi::{
-        // CStr,
         c_void,
         c_char,
         c_int,
@@ -9,7 +8,8 @@ pub mod ffi {
     };
     use std::{ffi::c_uint, ptr::NonNull};
 
-use crate::{ffi::{
+use crate::{
+    ffi::{
         builtin::{
             Builtin,
         },
@@ -57,7 +57,9 @@ use crate::{ffi::{
         subst::{
             QuoteFlags,
         },
-    }, util::ffi::{BashStatus, CBool}};
+    },
+    util::ffi::{BashStatus, CBool}
+};
 
     // pub type ArrayElementMapFn<T> = extern "C" fn(ArrayElementRef<'_>, data: &mut T);
 
